@@ -105,16 +105,16 @@
     const uid = rawText.match(/uid[:：]?\s*(\d{4,})/i);
     const feedbackId = rawText.match(/FB\d{12}/i);
     const gameModes = [
-      "黄金牌活动",
-      "暗牌玩法",
-      "连续加倍玩法",
-      "快节奏发牌玩法",
-      "三人牌局",
-      "快节奏跑牌玩法",
-      "组队牌类玩法",
-      "连续挑战活动",
+      "变体玩法B",
+      "变体玩法A",
+      "连炸玩法",
+      "洗牌变体",
+      "标准玩法",
+      "快速玩法",
+      "组合牌玩法",
+      "收集挑战",
       "每日签到",
-      "新手赛事",
+      "新手赛",
       "自建赛",
       "大米赛",
     ];
@@ -130,7 +130,7 @@
       if (text.includes(normalizeText(mode))) {
         entities.game_mode = mode;
         if (mode.includes("赛")) entities.activity_name = mode;
-        if (mode === "连续挑战活动" || mode === "每日签到") entities.activity_name = mode;
+        if (mode === "收集挑战" || mode === "每日签到") entities.activity_name = mode;
       }
     }
     const timePhrase = extractTimePhrase(rawText);
@@ -329,7 +329,7 @@
       }
     }
 
-    const feedbackSignals = ["没到账", "不到账", "没发", "没给", "没收到", "异常", "错了", "补发", "退", "投诉"];
+    const feedbackSignals = ["没到账", "不到账", "没发", "没给", "没奖励", "没收到", "异常", "错了", "补发", "退", "投诉"];
     const categoryMatches = [];
     for (const categoryRule of rules.categories || []) {
       const hitCount = (categoryRule.keywords || []).filter((keyword) =>
@@ -340,7 +340,7 @@
 
     const paymentAnchor = includesAny(text, ["充值", "扣费", "订单", "支付", "退款", "误充", "未成年人"]);
     const realPaymentAnchor = Boolean(entities.real_money_amount || entities.payment_channel || entities.resource_type === "real_money");
-    const rewardAnchor = includesAny(text, ["奖励", "活动", "比赛", "签到", "称号", "礼包", "新手赛事", "大米赛", "连续挑战活动"]);
+    const rewardAnchor = includesAny(text, ["奖励", "活动", "比赛", "签到", "称号", "礼包", "新手赛", "大米赛", "收集挑战"]);
     const hasFeedbackSignal = includesAny(text, feedbackSignals);
     const assetRoute = buildAssetRoute(text, entities, categoryMatches);
 
@@ -562,7 +562,7 @@
     const collectedFields = prefillFeedbackFields(rawText, route);
     const missingFields = requiredFields.filter((field) => !collectedFields[field]);
     return {
-      project: "示例棋牌项目",
+      project: "示例牌类游戏",
       source: "game_webview",
       status: "draft",
       category: route.category,
@@ -691,7 +691,7 @@
     const completeness = getFieldCompleteness(draft);
     return {
       feedback_id: makeFeedbackId(date, serial),
-      project: "示例棋牌项目",
+      project: "示例牌类游戏",
       source: draft.source || "game_webview",
       created_at: now,
       updated_at: now,

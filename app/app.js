@@ -37,7 +37,7 @@ async function boot() {
     renderDataStatus();
     renderTicketList();
     addAgentMessage(
-      "您好，我是示例棋牌项目智能客服。您可以问我玩法规则、活动奖励、充值到账、BUG、举报或建议问题。涉及账号、订单、奖励和牌局争议时，我会帮您整理信息并提交给客服同学处理。",
+      "您好，我是示例牌类游戏智能客服。您可以问我玩法规则、活动奖励、充值到账、BUG、举报或建议问题。涉及账号、订单、奖励和牌局争议时，我会帮您整理信息并提交给客服同学处理。",
     );
   } catch (error) {
     addAgentMessage(`本地数据加载失败：${error.message}\n请确认正在从项目根目录启动本地服务器。`);

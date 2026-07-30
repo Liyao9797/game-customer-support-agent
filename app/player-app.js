@@ -6,6 +6,9 @@ const playerState = {
   pendingClarification: null,
   pendingScreenshots: [],
   isSupplementingDraft: false,
+  isSubmittingFeedback: false,
+  isAgentReady: false,
+  agentLoadError: null,
 };
 
 const playerEls = {
@@ -21,16 +24,22 @@ const APP_DATA_VERSION = "bug-direction-1";
 bootPlayer();
 
 async function bootPlayer() {
-  const [knowledgeBase, intentRules] = await Promise.all([
-    loadJson("../data/knowledge_base/card_game_kb_seed.json", APP_DATA_VERSION),
-    loadJson("../data/agent/intent_rules_day1.json", APP_DATA_VERSION),
-  ]);
-  playerState.knowledgeBase = knowledgeBase;
-  playerState.intentRules = intentRules;
-  document.querySelectorAll("[data-category]").forEach((button) => {
-    button.addEventListener("click", () => handleQuickCategory(button.dataset.category));
-  });
-  addAgentMessage("您好，欢迎来到示例棋牌项目客服。请您直接描述问题，我会帮忙处理。");
+  try {
+    const [knowledgeBase, intentRules] = await Promise.all([
+      loadJson("../data/knowledge_base/card_game_kb_seed.json", APP_DATA_VERSION),
+      loadJson("../data/agent/intent_rules_day1.json", APP_DATA_VERSION),
+    ]);
+    playerState.knowledgeBase = knowledgeBase;
+    playerState.intentRules = intentRules;
+    playerState.isAgentReady = true;
+    document.querySelectorAll("[data-category]").forEach((button) => {
+      button.addEventListener("click", () => handleQuickCategory(button.dataset.category));
+    });
+    addAgentMessage("您好，欢迎来到示例牌类游戏客服。请您直接描述问题，我会帮忙处理。");
+  } catch (error) {
+    playerState.agentLoadError = error;
+    addAgentMessage("智能客服数据加载失败，请刷新页面或确认服务已启动。");
+  }
 }
 
 async function loadJson(path, version = "") {
@@ -45,7 +54,7 @@ playerEls.composer.addEventListener("submit", (event) => {
   const text = playerEls.input.value.trim();
   if (!text) return;
   playerEls.input.value = "";
-  handlePlayerMessage(text);
+  handlePlayerMessage(text).catch(handlePlayerRuntimeError);
 });
 
 playerEls.screenshotInput?.addEventListener("change", (event) => {
@@ -60,10 +69,16 @@ playerEls.back?.addEventListener("click", () => {
   }
 });
 
-function handlePlayerMessage(text) {
+async function handlePlayerMessage(text) {
   addUserMessage(text);
   if (isManualSupportIntent(text)) {
-    addAgentMessage("人工客服正在接入中，请稍等。");
+    addAgentMessage("当前人工客服暂未接入，我会继续为您处理。\n您好，请问有什么可以帮您？");
+    return;
+  }
+  if (!isPlayerAgentReady()) {
+    addAgentMessage(playerState.agentLoadError
+      ? "智能客服数据加载失败，请刷新页面或确认服务已启动。"
+      : "智能客服正在初始化，请稍后再试。");
     return;
   }
   if (isCardDisputeFeedbackIntent(text)) {
@@ -76,14 +91,15 @@ function handlePlayerMessage(text) {
   if (playerState.pendingClarification) playerState.pendingClarification = null;
 
   if (playerState.currentDraft && isSubmitIntent(text)) {
+    if (playerState.isSubmittingFeedback) {
+      addAgentMessage("反馈正在提交中，请稍等。");
+      return;
+    }
     if (playerState.currentDraft.missing_fields.length > 0) {
       askNextDraftField(playerState.currentDraft);
       return;
     }
-    const feedback = AgentCore.submitFeedback(playerState.currentDraft, FeedbackStore.nextSerial());
-    FeedbackStore.addFeedback(feedback);
-    playerState.currentDraft = null;
-    addAgentMessage(`已帮您提交反馈，反馈编号：${feedback.feedback_id}。\n客服同学会根据您提供的信息继续核查。您之后可以使用该编号查询处理进度。`);
+    await submitCurrentDraft();
     return;
   }
 
@@ -107,13 +123,17 @@ function handlePlayerMessage(text) {
   }
 
   const route = AgentCore.classifyMessage(messageText, playerState.intentRules);
+  if (isGenericCompleteCardRankingQuestion(messageText)) {
+    renderCardTypeIntentClarification(messageText);
+    return;
+  }
   if (isAmbiguousCardTypeQuestion(messageText)) {
     renderCardTypeIntentClarification(messageText);
     return;
   }
 
   if (route.next_action === "check_feedback_status") {
-    renderProgressQuery(messageText, route);
+    await renderProgressQuery(messageText, route);
     return;
   }
 
@@ -131,7 +151,7 @@ function handlePlayerMessage(text) {
 
   if (shouldClarifyGenericActivityQuestion(messageText, route)) {
     playerState.pendingClarification = { raw_text: messageText, route };
-    addAgentMessage("请问您想咨询哪个活动？不同活动的道具和奖励规则可能不一样。");
+    addAgentMessage(buildUnknownActivityClarificationMessage(messageText));
     return;
   }
 
@@ -150,14 +170,31 @@ function handlePlayerMessage(text) {
 }
 
 function isManualSupportIntent(text) {
-  return /转人工|人工客服|真人客服|找客服|人工处理|人工服务/.test(String(text || ""));
+  return ManualSupportIntent.isManualSupportIntent(text);
+}
+
+function isPlayerAgentReady() {
+  return playerState.isAgentReady && playerState.intentRules;
+}
+
+function handlePlayerRuntimeError(error) {
+  console.error(error);
+  addAgentMessage("刚才处理时遇到异常，请刷新页面后再试。");
 }
 
 function shouldClarifyGenericActivityQuestion(text, route = {}) {
   const content = String(text || "");
   if (route.category !== "活动规则" && route.category !== "活动奖励") return false;
   if (!includesAnyLocal(content, ["活动", "道具", "奖励", "鱼票", "鱼钩", "清空", "清除", "过期"])) return false;
-  return !includesAnyLocal(content, ["连续挑战活动", "每日签到", "新手赛事", "自建赛", "大米赛", "入口有礼", "河蚌手册"]);
+  return !includesAnyLocal(content, ["收集挑战", "每日签到", "新手赛", "自建赛", "大米赛", "入口有礼", "河蚌手册"]);
+}
+
+function buildUnknownActivityClarificationMessage(text = "") {
+  const unsureActivityName = includesAnyLocal(text, ["类似", "不记得", "不知道", "不清楚", "找不到", "没找到"]);
+  const prefix = unsureActivityName
+    ? "没关系，我暂时还没定位到具体活动。"
+    : "我暂时还没定位到具体活动。";
+  return `${prefix}请您再确认一下活动名称或活动类型；如果不确定，可以上传截图，或告诉我入口路径（例如首页-活动-挖宝）和页面上的奖励文案。`;
 }
 
 function shouldAskConcreteBugDetails(text, route = {}) {
@@ -181,15 +218,15 @@ function handleQuickCategory(categoryKey) {
 const QUICK_CATEGORY_CONFIG = {
   gameplay: {
     label: "玩法规则",
-    prompt: "你想咨询哪类玩法规则？可以直接说玩法名称或牌型问题，比如黄金牌活动、暗牌玩法、连炸、快节奏跑牌玩法、组队牌类等。",
-    placeholder: "例如：黄金牌活动飞机能压三带吗？",
-    examples: ["黄金牌活动飞机能压三带吗？", "暗牌玩法几张算炸弹？", "王炸和炸弹谁大？"],
+    prompt: "你想咨询哪类玩法规则？可以直接说玩法名称或牌型问题，比如变体玩法B、变体玩法A、连炸、快速玩法、掼蛋等。",
+    placeholder: "例如：变体玩法B飞机能压三带吗？",
+    examples: ["变体玩法B飞机能压三带吗？", "变体玩法A几张算炸弹？", "王炸和炸弹谁大？"],
   },
   activity: {
     label: "活动奖励",
     prompt: "你想咨询活动规则，还是反馈奖励没到账？请告诉我活动名称、奖励内容或遇到的问题。",
-    placeholder: "例如：连续挑战活动鱼票会清空吗？",
-    examples: ["连续挑战活动鱼票会清空吗？", "新手赛事奖励没到账", "每日签到断签怎么算？"],
+    placeholder: "例如：收集挑战鱼票会清空吗？",
+    examples: ["收集挑战鱼票会清空吗？", "新手赛奖励没到账", "每日签到断签怎么算？"],
   },
   payment: {
     label: "充值支付",
@@ -205,18 +242,48 @@ const QUICK_CATEGORY_CONFIG = {
   },
 };
 
-function renderProgressQuery(text, route) {
+async function submitCurrentDraft() {
+  const draft = playerState.currentDraft;
+  if (!draft) return;
+  draft.client_request_id = draft.client_request_id || FeedbackStore.makeClientRequestId();
+  playerState.isSubmittingFeedback = true;
+  setFeedbackCardSubmitState(draft, true);
+  addAgentMessage("正在提交反馈，请稍等。");
+
+  try {
+    const localFeedback = AgentCore.submitFeedback(draft, FeedbackStore.nextSerial());
+    const feedback = await FeedbackStore.addFeedback(localFeedback, {
+      clientRequestId: draft.client_request_id,
+    });
+    playerState.currentDraft = null;
+    addAgentMessage(`已帮您提交反馈，反馈编号：${feedback.feedback_id}。\n客服同学会根据您提供的信息继续核查。您之后可以使用该编号查询处理进度。`);
+  } catch (error) {
+    setFeedbackCardSubmitState(draft, false);
+    addAgentMessage(error.kind === "network"
+      ? "反馈提交失败：网络连接异常，请稍后重试。"
+      : `反馈提交失败：${error.message || "请稍后重试。"}`);
+  } finally {
+    playerState.isSubmittingFeedback = false;
+  }
+}
+
+async function renderProgressQuery(text, route) {
   const id = route.entities.feedback_id || (text.match(/FB\d{12}/i) || [])[0]?.toUpperCase();
   if (!id) {
     addAgentMessage("请提供反馈编号，例如 FB202605280001，我可以帮您查询当前处理状态。");
     return;
   }
-  const feedback = FeedbackStore.findFeedback(id);
-  if (!feedback) {
-    addAgentMessage(`暂未找到 ${id}，请确认反馈编号是否输入正确。`);
-    return;
+  addAgentMessage("正在查询处理进度，请稍等。");
+  try {
+    const feedback = await FeedbackStore.findFeedback(id);
+    addAgentMessage(buildFeedbackStatusMessage(feedback));
+  } catch (error) {
+    if (error.kind === "not_found") {
+      addAgentMessage(`暂未找到 ${id}，请确认反馈编号是否输入正确。`);
+      return;
+    }
+    addAgentMessage("查询失败：网络连接异常，请稍后重试。");
   }
-  addAgentMessage(`反馈编号：${id}\n当前状态：${AgentCore.getStatusLabel(feedback.status)}\n问题摘要：${feedback.issue.ai_summary}`);
 }
 
 function renderPlayerFeedbackCard(draft) {
@@ -234,6 +301,7 @@ function renderPlayerFeedbackCard(draft) {
       <button type="button" class="secondary" data-action="continue">继续补充</button>
     </div>
   `;
+  card.dataset.clientRequestId = draft.client_request_id || "";
   card.querySelector('[data-action="submit"]').addEventListener("click", () => handlePlayerMessage("确认提交"));
   card.querySelector('[data-action="continue"]').addEventListener("click", () => {
     playerState.isSupplementingDraft = true;
@@ -242,6 +310,31 @@ function renderPlayerFeedbackCard(draft) {
   });
   playerEls.messages.appendChild(card);
   playerEls.messages.scrollTop = playerEls.messages.scrollHeight;
+}
+
+function setFeedbackCardSubmitState(draft, isSubmitting) {
+  const cards = Array.from(document.querySelectorAll(".player-feedback-card"));
+  const card = cards.at(-1);
+  if (!card) return;
+  const submitButton = card.querySelector('[data-action="submit"]');
+  const continueButton = card.querySelector('[data-action="continue"]');
+  if (submitButton) {
+    submitButton.disabled = isSubmitting;
+    submitButton.textContent = isSubmitting ? "提交中..." : "确认提交";
+  }
+  if (continueButton) continueButton.disabled = isSubmitting;
+  if (draft?.client_request_id) card.dataset.clientRequestId = draft.client_request_id;
+}
+
+function buildFeedbackStatusMessage(feedback) {
+  const lines = [
+    `反馈 ${feedback.feedback_id} 当前状态：${AgentCore.getStatusLabel(feedback.status)}。`,
+    `问题摘要：${feedback.issue?.ai_summary || feedback.ai_summary || "-"}`,
+  ];
+  if (["resolved", "closed"].includes(feedback.status) && feedback.resolution) {
+    lines.push(`处理结论：${feedback.resolution}`);
+  }
+  return lines.join("\n");
 }
 
 function appendDraftSupplement(draft, text) {
@@ -308,13 +401,13 @@ function buildSingleFieldPrompt(draft, field) {
     asset_type: "请问是哪种资产出现问题？金币、钻石，还是其他道具？",
     asset_change: "请问缺失了多少呢？",
     game_mode_or_scene: "请问问题发生在哪个场景？兑换、商城、结算后，还是某个玩法中？",
-    activity_name: "请问是哪一个活动？",
+    activity_name: "请问是哪一个活动或活动类型？如果不确定，可以上传截图，或告诉我入口路径和页面上的奖励文案。",
     completed_at: "请问大概是什么时候完成的？",
     expected_reward: "请问原本应该获得什么奖励？",
     actual_result: "请问您实际获得了什么呢？",
     screenshot: "请问您是否有截图？",
     occurred_at: "请问大概是什么时候发生的？",
-    game_mode: "请问发生在哪个玩法？例如三人牌局、暗牌玩法。",
+    game_mode: "请问发生在哪个玩法？例如标准玩法、变体玩法A。",
     table_or_round_id: "请问当时是什么场次？例如初级场、比赛场或好友房；如果不记得，也可以说不清楚。",
     app_version: "请问当前游戏版本号是多少？",
     device: "请问您使用的是什么设备？",
@@ -418,7 +511,9 @@ function renderGuidedKnowledgeAnswer(content, question) {
 
 function renderCardTypeIntentClarification(question) {
   const followUps = buildCardTypeClarificationQuestions(question);
-  const message = isAmbiguousCardMultiplierQuestion(question)
+  const message = isGenericCompleteCardRankingQuestion(question)
+    ? "请问您想看哪个玩法的完整牌型大小？不同玩法的牌型关系不一样。"
+    : isAmbiguousCardMultiplierQuestion(question)
     ? "请问您想了解哪个玩法的规则呢？不同玩法的牌型和倍率规则有差异。"
     : "你是想看这个玩法有哪些牌型，还是想看牌型之间谁大谁小？";
   addAgentMessage(message);
@@ -452,14 +547,10 @@ function addAgentMessage(content) {
 function addMessage(role, content) {
   const message = document.createElement("article");
   message.className = `message ${role}`;
-  const speaker = role === "agent" ? "示例客服" : "我";
-  const avatar = role === "agent" ? "AI" : "我";
+  const speaker = role === "agent" ? "游戏客服" : "我";
   message.innerHTML = `
-    <span class="message-avatar" aria-hidden="true">${avatar}</span>
-    <div class="message-body">
-      <span class="message-speaker">${speaker}</span>
-      <span class="message-content">${escapeHtml(content)}</span>
-    </div>
+    <span class="message-speaker">${speaker}</span>
+    <span class="message-content">${escapeHtml(content)}</span>
   `;
   playerEls.messages.appendChild(message);
   playerEls.messages.scrollTop = playerEls.messages.scrollHeight;
@@ -489,10 +580,13 @@ function fieldHtml(label, value) {
 }
 
 function stripInternalReferences(content) {
-  return String(content).replace(/KB-CARD-\d{8}-\d{4}/g, "").trim();
+  return String(content).replace(/KB-TYDDZ-\d{8}-\d{4}/g, "").trim();
 }
 
 function buildBriefAnswer(content, question = "") {
+  const completeCardRanking = buildCompleteCardRankingAnswer(question);
+  if (completeCardRanking) return completeCardRanking;
+
   const exactMultiplier = buildExactCardMultiplierAnswer(content, question);
   if (exactMultiplier) return exactMultiplier;
 
@@ -525,6 +619,7 @@ function buildBriefAnswer(content, question = "") {
 
 function buildKnowledgeMessageText(content, question = "") {
   const brief = buildBriefAnswer(content, question);
+  if (isCompleteCardRankingAnswer(brief)) return brief;
   if (brief.includes("请问你还想了解") || brief.includes("请问您还想了解")) return brief;
   return `${brief}\n\n你可能还想继续确认这些问题：`;
 }
@@ -586,6 +681,13 @@ function extractRelationSummary(content, question = "") {
 
 function buildFollowUpQuestions(question, content) {
   const text = `${question}\n${content}`;
+  if (isCompleteCardRankingQuestion(question)) {
+    return [
+      "这局牌型有争议，怎么提交牌局核查？",
+      "炸弹规则怎么算？",
+      "牌型倍率怎么算？",
+    ];
+  }
   if (isKnownCardMultiplierGapQuestion(question, content)) {
     const mode = inferCardTypeMode(question);
     return [
@@ -600,7 +702,7 @@ function buildFollowUpQuestions(question, content) {
       "这局牌型有争议，怎么提交牌局核查？",
     ];
   }
-  if (includesAnyLocal(text, ["钓鱼", "鱼票", "鱼钩", "签到", "活动", "奖励", "新手赛事"])) {
+  if (includesAnyLocal(text, ["钓鱼", "鱼票", "鱼钩", "签到", "活动", "奖励", "新手赛"])) {
     return [
       "活动道具会不会清空？",
       "奖励没到账要提供什么？",
@@ -720,21 +822,30 @@ function buildClarifiedCardRuleQuestion(originalQuestion = "", selectedQuestion 
 }
 
 function buildCardTypeClarificationQuestions(question) {
+  if (isGenericCompleteCardRankingQuestion(question)) {
+    return [
+      "标准玩法完整牌型大小",
+      "变体玩法A完整牌型大小",
+      "变体玩法B完整牌型大小",
+      "掼蛋完整牌型大小",
+      "快速玩法完整牌型大小",
+    ];
+  }
   if (isAmbiguousBombRuleQuestion(question)) {
     return [
-      "三人牌局炸弹规则",
-      "暗牌玩法炸弹规则",
-      "连续加倍玩法炸弹倍率",
-      "快节奏跑牌玩法炸弹倍数",
-      "组队牌类炸弹大小",
+      "标准玩法炸弹规则",
+      "变体玩法A炸弹规则",
+      "连炸玩法炸弹倍率",
+      "快速玩法炸弹倍数",
+      "掼蛋炸弹大小",
     ];
   }
   if (isAmbiguousCardMultiplierQuestion(question)) {
     return [
-      "三人牌局牌型倍率",
-      "暗牌玩法牌型倍率",
-      "组队牌类牌型倍率",
-      "快节奏跑牌玩法牌型倍数",
+      "标准玩法牌型倍率",
+      "变体玩法A牌型倍率",
+      "掼蛋牌型倍率",
+      "快速玩法牌型倍数",
       "这局牌型倍率有争议，怎么提交核查？",
     ];
   }
@@ -746,19 +857,80 @@ function buildCardTypeClarificationQuestions(question) {
   ];
 }
 
+function isGenericCompleteCardRankingQuestion(question = "") {
+  const text = String(question);
+  if (hasExplicitGameplayMode(text)) return false;
+  return includesAnyLocal(text, ["牌型", "牌形"]) &&
+    includesAnyLocal(text, ["完整", "全部", "所有", "大小", "怎么排", "排行"]);
+}
+
+function isCompleteCardRankingQuestion(question = "") {
+  const text = String(question);
+  return hasExplicitGameplayMode(text) &&
+    includesAnyLocal(text, ["牌型", "牌形"]) &&
+    includesAnyLocal(text, ["完整", "全部", "所有", "大小", "怎么排", "排行"]);
+}
+
+function buildCompleteCardRankingAnswer(question = "") {
+  if (!isCompleteCardRankingQuestion(question)) return "";
+  const mode = inferCardTypeMode(question);
+  const answers = {
+    标准玩法: [
+      "标准玩法牌型大小关系：王炸 > 炸弹 > 其他普通牌型。",
+      "常见牌型：单牌、对子、三带一、三带二、顺子、连对、飞机、飞机带翅膀、四带二、炸弹、王炸。",
+      "普通牌型之间通常要求同牌型比较，按点数大小压制；不同普通牌型不能互压。",
+    ],
+    洗牌变体: [
+      "洗牌变体的牌型大小按标准玩法理解：王炸 > 炸弹 > 其他普通牌型。",
+      "常见牌型：单牌、对子、三带一、三带二、顺子、连对、飞机、飞机带翅膀、四带二、炸弹、王炸。",
+      "它主要区别在发牌方式，不是牌型大小关系。",
+    ],
+    暗牌: [
+      "变体玩法A牌型关系：炸弹最大，可以压制其他牌型。",
+      "同类压制：飞机压制三带，连对压制对子，顺子压制单牌。",
+      "常见牌型：单牌、顺子、对子、连对、三带、飞机、炸弹；三张及以上相同点数为炸弹。",
+    ],
+    变体玩法B: [
+      "变体玩法B牌型关系：炸弹最大，可以压制其他牌型。",
+      "同类压制：飞机压制三带，连对压制对子，顺子压制单牌。",
+      "常见牌型：单牌、顺子、对子、连对、三带、飞机、炸弹；黄金牌影响结算和破封，不改变这条基础压制关系。",
+    ],
+    掼蛋: [
+      "掼蛋牌型大小关系：天王炸 > 6 张及以上炸弹 > 同花顺 > 5 张及以下炸弹 > 其他牌型。",
+      "常见牌型：单牌、对子、三张、三带二、三连对、顺子、炸弹、同花顺、天王炸。",
+      "具体能否压制还要看当前级牌、逢人配和牌型组成。",
+    ],
+    快速玩法: [
+      "快速玩法继承跑得快牌型与压制规则，当前资料已收录常见牌型，但炸弹倍数和星级炸弹大小仍需以游戏内规则表为准。",
+      "常见牌型：单牌、对子、顺子、连对、三带一、三带二、飞机、炸弹。",
+      "如果是某一局压制争议，建议提交牌局核查。",
+    ],
+    连炸玩法: [
+      "连炸玩法基础牌型可按标准玩法理解，连炸规则会影响炸弹之间的大小和倍率。",
+      "当前资料明确：连炸越长炸弹越大；起手 2 连炸或更大连炸可触发霸王叫资格。",
+      "具体二连炸、王炸、不同点数炸弹之间的细节，建议以游戏内规则页或牌局截图为准。",
+    ],
+  };
+  return (answers[mode] || answers.标准玩法).join("\n");
+}
+
+function isCompleteCardRankingAnswer(text = "") {
+  return includesAnyLocal(text, ["牌型大小关系", "常见牌型："]);
+}
+
 function buildKnownCardMultiplierGapAnswer(content, question = "") {
   const text = String(question);
   const mode = inferCardTypeMode(text);
   const cardTerm = extractCardRuleTerm(text);
   if (!isKnownCardMultiplierGapQuestion(question, content)) return "";
-  if (mode === "三人牌局" && cardTerm === "三带") {
-    return "三人牌局包含三带一、三带二等牌型。请问你还想了解：";
+  if (mode === "标准玩法" && cardTerm === "三带") {
+    return "标准玩法包含三带一、三带二等牌型。请问你还想了解：";
   }
-  if (mode === "组队牌类" && cardTerm === "三带") {
-    return "组队牌类包含三带二等牌型。请问你还想了解：";
+  if (mode === "掼蛋" && cardTerm === "三带") {
+    return "掼蛋包含三带二等牌型。请问你还想了解：";
   }
-  if (mode === "快节奏跑牌玩法" && cardTerm === "三带") {
-    return "快节奏跑牌玩法包含三带一、三带二等牌型。请问你还想了解：";
+  if (mode === "快速玩法" && cardTerm === "三带") {
+    return "快速玩法包含三带一、三带二等牌型。请问你还想了解：";
   }
   return `${mode}已收录${cardTerm}相关牌型信息。请问你还想了解：`;
 }
@@ -768,20 +940,20 @@ function isKnownCardMultiplierGapQuestion(question = "", content = "") {
   if (!hasExplicitGameplayMode(text) || !hasMultiplierOrRuleTerm(text)) return false;
   const mode = inferCardTypeMode(text);
   const cardTerm = extractCardRuleTerm(text);
-  if (mode === "暗牌" || mode === "黄金牌活动" || !cardTerm || mode === "当前玩法") return false;
+  if (mode === "暗牌" || mode === "变体玩法B" || !cardTerm || mode === "当前玩法") return false;
   return !(contentMatchesGameplayMode(content, mode) && includesAnyLocal(content, [`${cardTerm}（`, `${cardTerm}(`]) && includesAnyLocal(content, ["倍"]));
 }
 
 function contentMatchesGameplayMode(content = "", mode = "") {
   const text = String(content);
   const modeKeywords = {
-    三人牌局: ["三人牌局", "三人玩法", "地主"],
-    黄金牌活动: ["黄金牌活动"],
-    暗牌: ["暗牌玩法", "暗牌玩法"],
-    连续加倍玩法: ["连续加倍玩法", "连炸"],
-    快节奏发牌玩法: ["不洗牌"],
-    快节奏跑牌玩法: ["快节奏跑牌玩法", "跑得快"],
-    组队牌类: ["组队牌类"],
+    标准玩法: ["标准玩法", "三人玩法", "地主"],
+    变体玩法B: ["变体玩法B"],
+    暗牌: ["变体玩法A", "暗牌玩法"],
+    连炸玩法: ["连炸玩法", "连炸"],
+    洗牌变体: ["不洗牌"],
+    快速玩法: ["快速玩法", "跑得快"],
+    掼蛋: ["掼蛋"],
   }[mode] || [mode];
   return includesAnyLocal(text, modeKeywords);
 }
@@ -862,18 +1034,18 @@ function hasMultiplierOrRuleTerm(text) {
 
 function hasExplicitGameplayMode(question = "") {
   return includesAnyLocal(String(question), [
-    "三人牌局",
-    "标准牌局",
-    "黄金牌活动",
-    "暗牌玩法",
+    "标准玩法",
+    "普通斗地主",
+    "变体玩法B",
+    "变体玩法A",
     "暗牌",
-    "连续加倍玩法",
+    "连炸玩法",
     "连炸",
-    "快节奏发牌玩法",
+    "洗牌变体",
     "不洗牌",
-    "快节奏跑牌玩法",
+    "快速玩法",
     "跑得快",
-    "组队牌类",
+    "掼蛋",
     "七星牌",
     "百花七星",
     "炸红眼",
@@ -887,13 +1059,13 @@ function hasExplicitGameplayMode(question = "") {
 
 function inferCardTypeMode(question = "") {
   const text = String(question);
-  if (includesAnyLocal(text, ["三人牌局", "标准牌局"])) return "三人牌局";
-  if (includesAnyLocal(text, ["黄金牌活动"])) return "黄金牌活动";
+  if (includesAnyLocal(text, ["标准玩法", "普通斗地主"])) return "标准玩法";
+  if (includesAnyLocal(text, ["变体玩法B"])) return "变体玩法B";
   if (includesAnyLocal(text, ["暗牌"])) return "暗牌";
-  if (includesAnyLocal(text, ["组队牌类"])) return "组队牌类";
-  if (includesAnyLocal(text, ["快节奏跑牌玩法", "跑得快"])) return "快节奏跑牌玩法";
-  if (includesAnyLocal(text, ["不洗牌"])) return "快节奏发牌玩法";
-  if (includesAnyLocal(text, ["连炸"])) return "连续加倍玩法";
+  if (includesAnyLocal(text, ["掼蛋"])) return "掼蛋";
+  if (includesAnyLocal(text, ["快速玩法", "跑得快"])) return "快速玩法";
+  if (includesAnyLocal(text, ["不洗牌"])) return "洗牌变体";
+  if (includesAnyLocal(text, ["连炸"])) return "连炸玩法";
   return "当前玩法";
 }
 
