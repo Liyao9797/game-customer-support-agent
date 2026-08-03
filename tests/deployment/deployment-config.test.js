@@ -13,6 +13,7 @@ test('Docker image runs the Node service as a non-root user', () => {
   const dockerfile = read('Dockerfile');
 
   assert.match(dockerfile, /FROM node:22-bookworm-slim/);
+  assert.match(dockerfile, /apt-get install[^\n]*python3[^\n]*make[^\n]*g\+\+/);
   assert.match(dockerfile, /npm ci --omit=dev/);
   assert.match(dockerfile, /USER node/);
   assert.match(dockerfile, /CMD \["npm", "start"\]/);
