@@ -314,8 +314,15 @@ class FeedbackStore {
 
 function ensureDatabaseDirectory(databasePath) {
   const directory = path.dirname(databasePath);
-  fs.mkdirSync(directory, { recursive: true });
-  fs.accessSync(directory, fs.constants.W_OK);
+  try {
+    fs.mkdirSync(directory, { recursive: true });
+    fs.accessSync(directory, fs.constants.W_OK);
+  } catch (error) {
+    throw new Error(
+      `Database directory is unavailable or not writable: ${directory}`,
+      { cause: error },
+    );
+  }
 }
 
 function ensureColumn(db, tableName, columnName, definition) {

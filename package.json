@@ -8,6 +8,7 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test",
+    "db:backup": "node scripts/backup_sqlite.js",
     "feishu:daily-report": "node scripts/send_feishu_report.js daily",
     "feishu:weekly-report": "node scripts/send_feishu_report.js weekly",
     "feishu:monthly-report": "node scripts/send_feishu_report.js monthly",

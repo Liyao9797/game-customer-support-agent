@@ -89,6 +89,19 @@ test('persists records after closing and reopening the database', () => {
   reopened.close();
 });
 
+test('fails startup with a readable error when the database directory is unavailable', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gcs-store-invalid-'));
+  const fileInsteadOfDirectory = path.join(root, 'mounted-data');
+  fs.writeFileSync(fileInsteadOfDirectory, 'not a directory');
+
+  assert.throws(
+    () => new FeedbackStore({
+      databasePath: path.join(fileInsteadOfDirectory, 'feedbacks.sqlite'),
+    }),
+    /database directory is unavailable or not writable/i,
+  );
+});
+
 test('validates status transitions and resolution inside store transactions', () => {
   const databasePath = makeTempDatabasePath();
   const store = new FeedbackStore({ databasePath });

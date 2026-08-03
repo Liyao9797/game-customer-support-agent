@@ -19,6 +19,12 @@ function createApp(options = {}) {
       service: 'game-customer-support-agent',
       database_status: options.databaseStatus || (store ? 'ready' : 'not_initialized'),
       collaboration_configured: config.collaborationConfigured,
+      configuration: {
+        database: Boolean(config.databasePath || config.databaseUrl),
+        feishu_table: config.feishuTableConfigured,
+        feishu_notification: config.feishuNotificationConfigured,
+        scheduled_reports: config.reportingConfigured,
+      },
     });
   });
 

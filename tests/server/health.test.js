@@ -24,8 +24,13 @@ async function withServer(app, run) {
 test('GET /api/health reports a running service without exposing secrets', async () => {
   const app = createApp({
     env: {
-      DATABASE_PATH: './data/test.sqlite',
+      NODE_ENV: 'production',
+      APP_BASE_URL: 'https://support.example.com',
+      DATABASE_PATH: '/private/data/test.sqlite',
+      DATABASE_URL: 'postgresql://user:database-password@db.example.com/support',
       FEISHU_APP_SECRET: 'must-not-leak',
+      FEISHU_BOT_WEBHOOK: 'https://open.feishu.cn/hook/webhook-secret',
+      CRON_SECRET: 'cron-secret',
     },
   });
 
@@ -39,8 +44,24 @@ test('GET /api/health reports a running service without exposing secrets', async
       service: 'game-customer-support-agent',
       database_status: 'not_initialized',
       collaboration_configured: false,
+      configuration: {
+        database: true,
+        feishu_table: false,
+        feishu_notification: true,
+        scheduled_reports: true,
+      },
     });
-    assert.equal(JSON.stringify(body).includes('must-not-leak'), false);
+    const serialized = JSON.stringify(body);
+    for (const secret of [
+      'must-not-leak',
+      'database-password',
+      'webhook-secret',
+      'cron-secret',
+      '/private/data/test.sqlite',
+      'support.example.com',
+    ]) {
+      assert.equal(serialized.includes(secret), false);
+    }
   });
 });
 

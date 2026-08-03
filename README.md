@@ -69,7 +69,7 @@ SQLite（唯一事实来源）
 
 ## 本地运行
 
-要求：Node.js 20 或更高版本。
+要求：Node.js 22 或更高版本。
 
 ```bash
 npm ci
@@ -90,18 +90,28 @@ npm start
 ## 环境变量
 
 ```dotenv
+NODE_ENV=development
 PORT=3000
 HOST=0.0.0.0
+APP_BASE_URL=http://localhost:3000
+TZ=Asia/Shanghai
 DATABASE_PATH=./data/v3-feedbacks.sqlite
+HOST_DATA_PATH=./runtime-data
+DATABASE_URL=
 FEISHU_APP_ID=
 FEISHU_APP_SECRET=
 FEISHU_BITABLE_APP_TOKEN=
 FEISHU_BITABLE_TABLE_ID=
 FEISHU_BOT_WEBHOOK=
 FEISHU_BOT_SECRET=
+CRON_SECRET=
 ```
 
 `.env`、SQLite、日志和 `node_modules` 已被 Git 忽略。真实密钥应只保存在本地 `.env` 或部署平台的 Secret 中。
+
+## 公网部署
+
+仓库提供非 root Node 镜像、Docker Compose、SQLite 宿主机持久化、容器健康检查和 Nginx 反向代理配置。阿里云 Ubuntu ECS 的完整部署步骤见 [部署说明](docs/DEPLOY_ALIYUN_ECS.md)。
 
 ## 测试与 smoke
 
@@ -149,5 +159,6 @@ npm run feishu:monthly-report
 - [作品集 Case Study](docs/PORTFOLIO_CASE_STUDY.md)
 - [公开数据与脱敏边界](docs/PUBLIC_DATA_NOTICE.md)
 - [Agent 评测框架](docs/AGENT_EVALUATION_FRAMEWORK.md)
+- [阿里云 ECS 部署说明](docs/DEPLOY_ALIYUN_ECS.md)
 
 历史 v1 MVP 可通过 `v1-mvp` 分支和 `v1.0.0` Release 查看。
