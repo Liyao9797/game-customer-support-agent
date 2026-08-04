@@ -44,3 +44,12 @@ test('Docker context excludes credentials runtime data and repository history', 
     assert.equal(dockerignore.includes(entry), true, `${entry} must be ignored`);
   }
 });
+
+test('ECS cron triggers the single scheduled report dispatcher at 19:30 Beijing time', () => {
+  const cron = read('deploy/cron/game-customer-support-agent-reports');
+
+  assert.match(cron, /^CRON_TZ=Asia\/Shanghai/m);
+  assert.match(cron, /^30 19 \* \* \* root /m);
+  assert.match(cron, /cd \/opt\/game-customer-support-agent\/app/);
+  assert.match(cron, /docker compose exec -T support-agent npm run feishu:scheduled-report/);
+});
