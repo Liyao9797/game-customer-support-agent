@@ -41,11 +41,47 @@ function selectReportType(value, calendar) {
   return weekday === 'Fri' ? 'weekly' : 'daily';
 }
 
-async function runScheduledReport({ enabled, now = new Date(), calendar, sendReport }) {
+async function runScheduledReport({ enabled, now = new Date(), calendar, sendReport, store }) {
   if (!enabled) return { status: 'disabled' };
   const type = selectReportType(now, calendar);
-  await sendReport(type, now);
-  return { status: 'sent', type };
+  const latest = store.getLatestSuccessfulReportRun(type);
+  const period = getReportPeriod(type, now, calendar, latest);
+  const existing = store.getReportRun(type, period.period_end);
+  if (existing?.status === 'success') return { status: 'skipped', type, period };
+
+  store.startReportRun({ report_type: type, ...period });
+  try {
+    await sendReport(type, now, period);
+    store.finishReportRun(type, period.period_end, { status: 'success' });
+    return { status: 'sent', type, period };
+  } catch (error) {
+    store.finishReportRun(type, period.period_end, {
+      status: 'failed',
+      error: error.message,
+    });
+    throw error;
+  }
+}
+
+function getReportPeriod(type, value, calendar, latestSuccessfulRun) {
+  const periodEnd = reportCutoff(value);
+  if (latestSuccessfulRun?.period_end) {
+    return {
+      period_start: latestSuccessfulRun.period_end,
+      period_end: periodEnd.toISOString(),
+    };
+  }
+
+  let periodStart;
+  if (type === 'daily') periodStart = new Date(periodEnd.getTime() - 24 * 60 * 60 * 1000);
+  else if (type === 'weekly') periodStart = new Date(periodEnd.getTime() - 7 * 24 * 60 * 60 * 1000);
+  else if (type === 'monthly') periodStart = previousMonthLastWorkdayCutoff(periodEnd, calendar);
+  else throw new Error(`Unsupported report type: ${type}`);
+
+  return {
+    period_start: periodStart.toISOString(),
+    period_end: periodEnd.toISOString(),
+  };
 }
 
 function schedulerFlagPath(databasePath) {
@@ -73,20 +109,43 @@ function addChinaDays(value, days) {
   return new Date(Date.UTC(year, month - 1, day + days, 4));
 }
 
+function reportCutoff(value) {
+  return new Date(`${formatChinaDate(value)}T19:30:00+08:00`);
+}
+
+function previousMonthLastWorkdayCutoff(value, calendar) {
+  const [year, month] = formatChinaDate(value).split('-').map(Number);
+  let candidate = new Date(Date.UTC(year, month - 1, 0, 4));
+  while (!isWorkday(candidate, calendar)) candidate = addChinaDays(candidate, -1);
+  return reportCutoff(candidate);
+}
+
 async function main() {
   require('dotenv').config();
   const { loadConfig } = require('../server/config');
   const { sendReport } = require('./send_feishu_report');
+  const { FeedbackStore } = require('../server/store');
   const now = process.argv[2] ? new Date(process.argv[2]) : new Date();
   const config = loadConfig();
   const flagPath = schedulerFlagPath(config.databasePath);
-  const result = await runScheduledReport({
-    enabled: isSchedulerEnabled(flagPath),
-    now,
-    calendar: loadCalendar(now),
-    sendReport,
-  });
-  console.log(result.status === 'disabled' ? 'Scheduled reports are disabled.' : `Sent ${result.type} report.`);
+  const enabled = isSchedulerEnabled(flagPath);
+  if (!enabled) {
+    console.log('Scheduled reports are disabled.');
+    return;
+  }
+  const store = new FeedbackStore({ databasePath: config.databasePath });
+  try {
+    const result = await runScheduledReport({
+      enabled,
+      now,
+      calendar: loadCalendar(now),
+      sendReport,
+      store,
+    });
+    console.log(result.status === 'skipped' ? `Skipped duplicate ${result.type} report.` : `Sent ${result.type} report.`);
+  } finally {
+    store.close();
+  }
 }
 
 if (require.main === module) {
@@ -97,6 +156,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  getReportPeriod,
   isLastWorkdayOfMonth,
   isSchedulerEnabled,
   isWorkday,

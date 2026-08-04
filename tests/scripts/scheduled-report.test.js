@@ -5,12 +5,14 @@ const path = require('node:path');
 const test = require('node:test');
 
 const {
+  getReportPeriod,
   isLastWorkdayOfMonth,
   isSchedulerEnabled,
   isWorkday,
   runScheduledReport,
   selectReportType,
 } = require('../../scripts/run_scheduled_report');
+const { FeedbackStore } = require('../../server/store');
 
 const calendar = {
   holidays: ['2026-05-01', '2026-05-04', '2026-05-05'],
@@ -45,14 +47,20 @@ test('report type priority is monthly then weekly then daily', () => {
 });
 
 test('enabled scheduler sends the selected report while disabled scheduler exits safely', async () => {
+  const databasePath = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'report-store-')),
+    'feedbacks.sqlite',
+  );
+  const store = new FeedbackStore({ databasePath });
   const sent = [];
-  const sendReport = async (type, reportDate) => sent.push({ type, reportDate });
+  const sendReport = async (type, reportDate, period) => sent.push({ type, reportDate, period });
 
   const disabled = await runScheduledReport({
     enabled: false,
     now: chinaDate('2026-05-22'),
     calendar,
     sendReport,
+    store,
   });
   assert.deepEqual(disabled, { status: 'disabled' });
 
@@ -61,9 +69,59 @@ test('enabled scheduler sends the selected report while disabled scheduler exits
     now: chinaDate('2026-05-22'),
     calendar,
     sendReport,
+    store,
   });
   assert.equal(enabled.status, 'sent');
   assert.equal(enabled.type, 'weekly');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].type, 'weekly');
+
+  const duplicate = await runScheduledReport({
+    enabled: true,
+    now: chinaDate('2026-05-22'),
+    calendar,
+    sendReport,
+    store,
+  });
+  assert.equal(duplicate.status, 'skipped');
+  assert.equal(sent.length, 1);
+  store.close();
+});
+
+test('report period continues from the last successful cutoff', () => {
+  const first = getReportPeriod('weekly', chinaDate('2026-05-22'), calendar, null);
+  assert.equal(first.period_start, '2026-05-15T11:30:00.000Z');
+  assert.equal(first.period_end, '2026-05-22T11:30:00.000Z');
+
+  const resumed = getReportPeriod('weekly', chinaDate('2026-06-05'), calendar, {
+    period_end: first.period_end,
+  });
+  assert.equal(resumed.period_start, first.period_end);
+  assert.equal(resumed.period_end, '2026-06-05T11:30:00.000Z');
+});
+
+test('failed report is recorded and can be retried for the same window', async () => {
+  const databasePath = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'report-retry-')),
+    'feedbacks.sqlite',
+  );
+  const store = new FeedbackStore({ databasePath });
+  let attempts = 0;
+  const sendReport = async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('Webhook timeout');
+  };
+  const now = chinaDate('2026-05-21');
+
+  await assert.rejects(
+    runScheduledReport({ enabled: true, now, calendar, sendReport, store }),
+    /Webhook timeout/,
+  );
+  const failed = store.getReportRun('daily', '2026-05-21T11:30:00.000Z');
+  assert.equal(failed.status, 'failed');
+
+  const retried = await runScheduledReport({ enabled: true, now, calendar, sendReport, store });
+  assert.equal(retried.status, 'sent');
+  assert.equal(attempts, 2);
+  store.close();
 });

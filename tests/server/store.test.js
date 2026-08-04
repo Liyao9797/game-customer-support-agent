@@ -153,3 +153,37 @@ test('updates table and notification collaboration results independently', () =>
 
   store.close();
 });
+
+test('persists report runs and returns the latest successful cutoff', () => {
+  const databasePath = makeTempDatabasePath();
+  const store = new FeedbackStore({ databasePath });
+
+  store.startReportRun({
+    report_type: 'daily',
+    period_start: '2026-08-02T11:30:00.000Z',
+    period_end: '2026-08-03T11:30:00.000Z',
+  });
+  store.finishReportRun('daily', '2026-08-03T11:30:00.000Z', {
+    status: 'failed',
+    error: 'Webhook timeout',
+  });
+  store.startReportRun({
+    report_type: 'daily',
+    period_start: '2026-08-02T11:30:00.000Z',
+    period_end: '2026-08-03T11:30:00.000Z',
+  });
+  store.finishReportRun('daily', '2026-08-03T11:30:00.000Z', {
+    status: 'success',
+  });
+  store.close();
+
+  const reopened = new FeedbackStore({ databasePath });
+  const latest = reopened.getLatestSuccessfulReportRun('daily');
+  const saved = reopened.getReportRun('daily', '2026-08-03T11:30:00.000Z');
+
+  assert.equal(latest.period_end, '2026-08-03T11:30:00.000Z');
+  assert.equal(saved.status, 'success');
+  assert.ok(saved.sent_at);
+  assert.equal(saved.error, null);
+  reopened.close();
+});

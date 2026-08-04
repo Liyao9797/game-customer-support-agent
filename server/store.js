@@ -6,6 +6,7 @@ const Database = require('better-sqlite3');
 const PRIORITIES_REQUIRING_NOTIFICATION = new Set(['P0']);
 const TABLE_SYNC_STATUSES = new Set(['pending', 'success', 'failed']);
 const NOTIFICATION_STATUSES = new Set(['not_required', 'pending', 'success', 'failed']);
+const REPORT_RUN_STATUSES = new Set(['success', 'failed']);
 
 const STATUS_FLOW = {
   submitted: new Set(['triaged', 'waiting_player', 'closed']),
@@ -45,6 +46,20 @@ const SCHEMA_SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_feedbacks_status
     ON feedbacks(status);
+
+  CREATE TABLE IF NOT EXISTS report_runs (
+    report_type TEXT NOT NULL,
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    status TEXT NOT NULL,
+    sent_at TEXT,
+    error TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (report_type, period_end)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_report_runs_success
+    ON report_runs(report_type, status, period_end);
 `;
 
 class FeedbackStore {
@@ -292,6 +307,69 @@ class FeedbackStore {
     });
 
     return updateTransaction();
+  }
+
+  getReportRun(reportType, periodEnd) {
+    return this.db
+      .prepare('SELECT * FROM report_runs WHERE report_type = ? AND period_end = ?')
+      .get(reportType, periodEnd) || null;
+  }
+
+  getLatestSuccessfulReportRun(reportType) {
+    return this.db
+      .prepare(
+        `SELECT * FROM report_runs
+         WHERE report_type = ? AND status = 'success'
+         ORDER BY period_end DESC
+         LIMIT 1`,
+      )
+      .get(reportType) || null;
+  }
+
+  startReportRun({ report_type, period_start, period_end }) {
+    const timestamp = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO report_runs (
+          report_type, period_start, period_end, status, sent_at, error, updated_at
+        ) VALUES (
+          @report_type, @period_start, @period_end, 'pending', NULL, NULL, @updated_at
+        )
+        ON CONFLICT(report_type, period_end) DO UPDATE SET
+          period_start = excluded.period_start,
+          status = 'pending',
+          sent_at = NULL,
+          error = NULL,
+          updated_at = excluded.updated_at
+        WHERE report_runs.status != 'success'`,
+      )
+      .run({ report_type, period_start, period_end, updated_at: timestamp });
+    return this.getReportRun(report_type, period_end);
+  }
+
+  finishReportRun(reportType, periodEnd, { status, error = null }) {
+    if (!REPORT_RUN_STATUSES.has(status)) {
+      throw new Error(`Invalid report run status: ${status}`);
+    }
+    const timestamp = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE report_runs
+         SET status = @status,
+             sent_at = @sent_at,
+             error = @error,
+             updated_at = @updated_at
+         WHERE report_type = @report_type AND period_end = @period_end`,
+      )
+      .run({
+        report_type: reportType,
+        period_end: periodEnd,
+        status,
+        sent_at: status === 'success' ? timestamp : null,
+        error: status === 'failed' ? normalizeOptionalText(error) : null,
+        updated_at: timestamp,
+      });
+    return this.getReportRun(reportType, periodEnd);
   }
 
   #nextFeedbackId(date) {

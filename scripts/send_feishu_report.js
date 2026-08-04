@@ -9,7 +9,36 @@ const {
 } = require('../server/feishu-notifier');
 const { FeedbackStore } = require('../server/store');
 
-function buildReportText(type, allFeedbacks, reportDate = new Date()) {
+function buildReportText(type, allFeedbacks, reportDate = new Date(), period = null) {
+  if (period) {
+    const currentFeedbacks = filterTimestampRange(
+      allFeedbacks,
+      period.period_start,
+      period.period_end,
+    );
+    if (type === 'daily') return buildDailyReportText(currentFeedbacks, reportDate);
+
+    const duration = new Date(period.period_end) - new Date(period.period_start);
+    const previousStart = new Date(new Date(period.period_start).getTime() - duration);
+    const previousFeedbacks = filterTimestampRange(
+      allFeedbacks,
+      previousStart,
+      period.period_start,
+    );
+    if (type === 'weekly') {
+      return buildWeeklyReportText(
+        currentFeedbacks,
+        new Date(period.period_start),
+        new Date(period.period_end),
+        previousFeedbacks,
+      );
+    }
+    if (type === 'monthly') {
+      return buildMonthlyReportText(currentFeedbacks, reportDate, previousFeedbacks);
+    }
+    throw new Error(`Unsupported report type: ${type}`);
+  }
+
   if (type === 'daily') {
     const feedbacks = allFeedbacks.filter((feedback) =>
       formatChinaDate(feedback.created_at) === formatChinaDate(reportDate),
@@ -54,13 +83,13 @@ async function main() {
   console.log(text);
 }
 
-async function sendReport(type, reportDate = new Date()) {
+async function sendReport(type, reportDate = new Date(), period = null) {
   const config = loadConfig();
   if (!config.feishu.botWebhook) throw new Error('Missing FEISHU_BOT_WEBHOOK');
 
   const store = new FeedbackStore({ databasePath: config.databasePath });
   try {
-    const text = buildReportText(type, store.listFeedbacks(), reportDate);
+    const text = buildReportText(type, store.listFeedbacks(), reportDate, period);
     const notifier = new FeishuNotifier({
       webhook: config.feishu.botWebhook,
       secret: config.feishu.botSecret,
@@ -84,6 +113,15 @@ function filterDateRange(feedbacks, startDate, endDate) {
 function filterMonth(feedbacks, date) {
   const month = formatChinaMonth(date);
   return feedbacks.filter((feedback) => formatChinaMonth(feedback.created_at) === month);
+}
+
+function filterTimestampRange(feedbacks, startDate, endDate) {
+  const start = new Date(startDate).getTime();
+  const end = new Date(endDate).getTime();
+  return feedbacks.filter((feedback) => {
+    const timestamp = new Date(feedback.created_at).getTime();
+    return timestamp > start && timestamp <= end;
+  });
 }
 
 function formatChinaDate(value) {

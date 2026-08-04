@@ -70,3 +70,21 @@ test('one report runner builds daily weekly and monthly text from the same feedb
   assert.match(buildReportText('monthly', feedbacks, reportDate), /^游戏客服月报 2026-07/);
   assert.throws(() => buildReportText('yearly', feedbacks, reportDate), /Unsupported report type/);
 });
+
+test('scheduled report uses the cutoff window instead of the calendar day', () => {
+  const feedbacks = [
+    { feedback_id: 'BEFORE', priority: 'P2', type: '建议', status: 'submitted', raw_question: '截止前反馈', created_at: '2026-07-29T11:29:00.000Z' },
+    { feedback_id: 'INSIDE', priority: 'P1', type: '活动奖励', status: 'submitted', raw_question: '窗口内反馈', created_at: '2026-07-29T11:31:00.000Z' },
+    { feedback_id: 'END', priority: 'P0', type: '游戏 BUG', status: 'resolved', raw_question: '截止点反馈', created_at: '2026-07-30T11:30:00.000Z' },
+    { feedback_id: 'AFTER', priority: 'P3', type: '建议', status: 'submitted', raw_question: '截止后反馈', created_at: '2026-07-30T11:31:00.000Z' },
+  ];
+  const text = buildReportText('daily', feedbacks, new Date('2026-07-30T11:30:00.000Z'), {
+    period_start: '2026-07-29T11:30:00.000Z',
+    period_end: '2026-07-30T11:30:00.000Z',
+  });
+
+  assert.match(text, /INSIDE/);
+  assert.match(text, /END/);
+  assert.doesNotMatch(text, /BEFORE/);
+  assert.doesNotMatch(text, /AFTER/);
+});
