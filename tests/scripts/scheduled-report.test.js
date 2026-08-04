@@ -125,3 +125,72 @@ test('failed report is recorded and can be retried for the same window', async (
   assert.equal(attempts, 2);
   store.close();
 });
+
+test('month-end Friday sends only monthly and does not advance weekly progress', async () => {
+  const databasePath = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'report-priority-')),
+    'feedbacks.sqlite',
+  );
+  const store = new FeedbackStore({ databasePath });
+  const sent = [];
+  const sendReport = async (type, reportDate, period) => sent.push({ type, reportDate, period });
+
+  await runScheduledReport({
+    enabled: true,
+    now: chinaDate('2026-05-22'),
+    calendar,
+    sendReport,
+    store,
+  });
+  await runScheduledReport({
+    enabled: true,
+    now: chinaDate('2026-05-29'),
+    calendar,
+    sendReport,
+    store,
+  });
+
+  assert.deepEqual(sent.map((item) => item.type), ['weekly', 'monthly']);
+  assert.equal(
+    store.getLatestSuccessfulReportRun('weekly').period_end,
+    '2026-05-22T11:30:00.000Z',
+  );
+  assert.equal(store.getLatestSuccessfulReportRun('daily'), null);
+  store.close();
+});
+
+test('weekly report catches up from its own last success after month-end priority skip', async () => {
+  const databasePath = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'report-catch-up-')),
+    'feedbacks.sqlite',
+  );
+  const store = new FeedbackStore({ databasePath });
+  const sent = [];
+  const sendReport = async (type, reportDate, period) => sent.push({ type, reportDate, period });
+
+  for (const date of ['2026-05-22', '2026-05-29', '2026-06-05']) {
+    await runScheduledReport({
+      enabled: true,
+      now: chinaDate(date),
+      calendar,
+      sendReport,
+      store,
+    });
+  }
+
+  assert.equal(sent[2].type, 'weekly');
+  assert.deepEqual(sent[2].period, {
+    period_start: '2026-05-22T11:30:00.000Z',
+    period_end: '2026-06-05T11:30:00.000Z',
+  });
+  store.close();
+});
+
+test('first monthly report starts after the previous month last workday cutoff', () => {
+  const period = getReportPeriod('monthly', chinaDate('2026-05-29'), calendar, null);
+
+  assert.deepEqual(period, {
+    period_start: '2026-04-30T11:30:00.000Z',
+    period_end: '2026-05-29T11:30:00.000Z',
+  });
+});
