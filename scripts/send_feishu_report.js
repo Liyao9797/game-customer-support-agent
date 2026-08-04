@@ -50,6 +50,11 @@ async function main() {
   require('dotenv').config();
   const type = process.argv[2];
   const reportDate = process.argv[3] ? new Date(process.argv[3]) : new Date();
+  const text = await sendReport(type, reportDate);
+  console.log(text);
+}
+
+async function sendReport(type, reportDate = new Date()) {
   const config = loadConfig();
   if (!config.feishu.botWebhook) throw new Error('Missing FEISHU_BOT_WEBHOOK');
 
@@ -61,7 +66,7 @@ async function main() {
       secret: config.feishu.botSecret,
     });
     await notifier.sendTextReport(text);
-    console.log(text);
+    return text;
   } finally {
     store.close();
   }
@@ -109,4 +114,5 @@ if (require.main === module) {
 
 module.exports = {
   buildReportText,
+  sendReport,
 };

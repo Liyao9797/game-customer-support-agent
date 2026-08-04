@@ -12,6 +12,7 @@
     "feishu:daily-report": "node scripts/send_feishu_report.js daily",
     "feishu:weekly-report": "node scripts/send_feishu_report.js weekly",
     "feishu:monthly-report": "node scripts/send_feishu_report.js monthly",
+    "feishu:scheduled-report": "node scripts/run_scheduled_report.js",
     "feishu:migrate-legacy-records": "node scripts/migrate_feishu_legacy_records.js",
     "feishu:setup-fields": "node scripts/setup_feishu_bitable_fields.js",
     "demo:feedbacks": "node scripts/seed_demo_feedbacks.js",
