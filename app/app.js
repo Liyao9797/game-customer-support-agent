@@ -349,14 +349,14 @@ function isSubmitIntent(text) {
 
 function readFeedbacks() {
   try {
-    return JSON.parse(localStorage.getItem("tyddz_feedbacks") || "[]");
+    return JSON.parse(localStorage.getItem("public_demo_feedbacks") || "[]");
   } catch {
     return [];
   }
 }
 
 function writeFeedbacks(feedbacks) {
-  localStorage.setItem("tyddz_feedbacks", JSON.stringify(feedbacks));
+  localStorage.setItem("public_demo_feedbacks", JSON.stringify(feedbacks));
 }
 
 function statusText(status) {

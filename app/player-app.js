@@ -580,7 +580,7 @@ function fieldHtml(label, value) {
 }
 
 function stripInternalReferences(content) {
-  return String(content).replace(/KB-TYDDZ-\d{8}-\d{4}/g, "").trim();
+  return String(content).replace(/KB-CARDGAME-\d{8}-\d{4}/g, "").trim();
 }
 
 function buildBriefAnswer(content, question = "") {

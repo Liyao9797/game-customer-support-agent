@@ -1,0 +1,3 @@
+# Optional local terms for the public release check.
+# Copy this file to .public-release-private-terms and add one private term per line.
+# Keep the local file untracked. Blank lines and lines beginning with # are ignored.

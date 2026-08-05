@@ -1,6 +1,6 @@
-# Game Customer Support Agent v3
+# Game Feedback Agent
 
-面向游戏运营场景的 AI 客服与玩家反馈协同产品。项目以“途游斗地主”为演示业务，已经从静态原型升级为可公网运行的 Online MVP：玩家通过 Agent 咨询和提交问题，运营在统一工作台处理工单，系统将结构化数据同步至飞书多维表格，并通过 P0 实时通知和定时运营报告形成闭环。
+面向游戏运营团队的 AI 客服与玩家反馈协同产品。项目以示例棋牌游戏为演示业务，已经从静态原型升级为可公网运行的 Online MVP：玩家通过 Agent 咨询和提交问题，运营在统一工作台处理工单，系统将结构化数据同步至飞书多维表格，并通过 P0 实时通知和定时运营报告形成闭环。
 
 ## 项目定位
 
@@ -55,11 +55,9 @@ flowchart LR
 
 ## 在线演示与完整闭环
 
-当前 v3 部署在阿里云香港 ECS。域名和 HTTPS 尚未配置，演示环境暂时使用公网 IP：
+当前 v3 提供公开在线演示：
 
-- 玩家端：`http://47.76.161.54/app/player.html`
-- 运营端：`http://47.76.161.54/app/ops.html`
-- 健康检查：`http://47.76.161.54/api/health`
+- Live Demo：`http://47.76.161.54/app/player.html`
 
 推荐使用一条 P0 充值异常展示主闭环：
 
@@ -146,28 +144,28 @@ npm test
 
 ```bash
 RUN_REAL_FEISHU=1 \
-SMOKE_BASE_URL=http://47.76.161.54 \
+SMOKE_BASE_URL=<DEMO_URL> \
 npm run smoke:v3
 ```
 
 服务或容器重启后，使用 smoke 输出的工单 ID 验证 SQLite 持久化：
 
 ```bash
-SMOKE_BASE_URL=http://47.76.161.54 \
+SMOKE_BASE_URL=<DEMO_URL> \
 npm run smoke:v3 -- verify FB2026XXXXXXXX
 ```
 
 ## 线上部署
 
-当前环境使用阿里云香港 ECS（Ubuntu 22.04）承载单机 Online MVP：
+当前环境使用单机容器化部署承载 Online MVP：
 
 ```text
-公网请求 → Nginx :80 → Node.js :3000 → SQLite 持久化目录
-                                      ↘ 飞书开放平台 / 群机器人
-宿主机 Cron 19:30 → 容器内统一报告调度器
+公网请求 → 反向代理 → Node.js 服务 → SQLite 持久化存储
+                                   ↘ 飞书开放平台 / 群机器人
+定时任务 → 统一报告调度器
 ```
 
-容器只把 Node 端口绑定到 `127.0.0.1:3000`，公网统一经过 Nginx。SQLite 宿主机目录为 `/opt/game-customer-support-agent/data`，重建容器不会删除工单和报告历史。完整安装、更新和故障处理命令见 [阿里云 ECS 部署说明](docs/DEPLOY_ALIYUN_ECS.md)。
+公开 README 不记录服务器路径、内部端口或运维入口。部署要求和配置模板见 [阿里云 ECS 部署说明](docs/DEPLOY_ALIYUN_ECS.md)。
 
 ### 环境变量与密钥
 
@@ -198,13 +196,6 @@ npm run db:backup
 npm run db:backup -- /指定目录/manual.sqlite
 ```
 
-Docker 环境示例：
-
-```bash
-docker compose exec support-agent npm run db:backup -- \
-  /app/runtime-data/backups/manual.sqlite
-```
-
 恢复前先停止服务并保留当前数据库副本，再将通过 `integrity_check` 的备份恢复到 `DATABASE_PATH`。不要直接复制正在运行的 `.sqlite`、`-wal` 和 `-shm` 文件作为备份。
 
 ### 定时运营报告
@@ -217,24 +208,4 @@ ECS Cron 每天北京时间 19:30 调用一次统一调度器。应用内部按�
 其他日期：日报
 ```
 
-报告默认关闭。开启和关闭使用 SQLite 同目录下的持久化开关文件：
-
-```bash
-# 开启
-install -m 644 -o 1000 -g 1000 /dev/null \
-  /opt/game-customer-support-agent/data/report-scheduler.enabled
-
-# 关闭
-rm -f /opt/game-customer-support-agent/data/report-scheduler.enabled
-```
-
-检查开关和 Cron 日志：
-
-```bash
-test -f /opt/game-customer-support-agent/data/report-scheduler.enabled \
-  && echo enabled || echo disabled
-
-tail -n 100 /var/log/game-customer-support-agent-reports.log
-```
-
-每类报告分别记录上次成功截止时间；发送成功后不会重复发送，失败时保留错误并允许下一次重试。测试时不要在 19:30 前手动执行真实报告，否则会提前占用当天统计窗口。
+报告默认关闭，通过部署环境中的持久化开关启用。每类报告分别记录上次成功截止时间；发送成功后不会重复发送，失败时保留错误并允许下一次重试。具体运维步骤只保留在部署文档中。

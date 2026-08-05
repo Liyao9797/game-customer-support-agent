@@ -4,6 +4,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+.public-release-private-terms
 *.db
 *.db-shm
 *.db-wal
