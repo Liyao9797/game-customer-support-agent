@@ -7,11 +7,13 @@ const test = require('node:test');
 const {
   getReportPeriod,
   isLastWorkdayOfMonth,
-  isSchedulerEnabled,
   isWorkday,
   runScheduledReport,
   selectReportType,
 } = require('../../scripts/run_scheduled_report');
+const {
+  isSchedulerEnabled,
+} = require('../../server/report-scheduler-state');
 const { FeedbackStore } = require('../../server/store');
 
 const calendar = {
@@ -23,13 +25,16 @@ function chinaDate(value) {
   return new Date(`${value}T12:00:00+08:00`);
 }
 
-test('scheduler is disabled until its persistent flag file exists', () => {
+test('scheduler uses the persistent flag file for missing, enabled, and disabled states', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'report-switch-'));
   const flagPath = path.join(directory, 'report-scheduler.enabled');
+  const databasePath = path.join(directory, 'feedbacks.sqlite');
 
-  assert.equal(isSchedulerEnabled(flagPath), false);
+  assert.equal(isSchedulerEnabled(databasePath), false);
   fs.writeFileSync(flagPath, 'enabled\n');
-  assert.equal(isSchedulerEnabled(flagPath), true);
+  assert.equal(isSchedulerEnabled(databasePath), true);
+  fs.unlinkSync(flagPath);
+  assert.equal(isSchedulerEnabled(databasePath), false);
 });
 
 test('workday rules honor holiday and adjusted-weekend overrides', () => {

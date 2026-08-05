@@ -28,7 +28,7 @@ test('loadConfig exposes a minimal deployment contract with safe status flags', 
   assert.equal(config.feishuTableConfigured, true);
   assert.equal(config.feishuNotificationConfigured, true);
   assert.equal(config.collaborationConfigured, true);
-  assert.equal(config.reportingConfigured, true);
+  assert.equal(Object.hasOwn(config, 'reportingConfigured'), false);
 });
 
 test('loadConfig defaults stay usable for local SQLite development', () => {
@@ -42,5 +42,5 @@ test('loadConfig defaults stay usable for local SQLite development', () => {
   assert.equal(config.feishuTableConfigured, false);
   assert.equal(config.feishuNotificationConfigured, false);
   assert.equal(config.collaborationConfigured, false);
-  assert.equal(config.reportingConfigured, false);
+  assert.equal(Object.hasOwn(config, 'reportingConfigured'), false);
 });

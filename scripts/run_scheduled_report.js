@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
-const fs = require('node:fs');
 const path = require('node:path');
 
-function isSchedulerEnabled(flagPath) {
-  return fs.existsSync(flagPath);
-}
+const {
+  isSchedulerEnabled,
+  schedulerFlagPath,
+} = require('../server/report-scheduler-state');
 
 function isWorkday(value, calendar) {
   const date = new Date(value);
@@ -84,10 +84,6 @@ function getReportPeriod(type, value, calendar, latestSuccessfulRun) {
   };
 }
 
-function schedulerFlagPath(databasePath) {
-  return path.join(path.dirname(path.resolve(databasePath)), 'report-scheduler.enabled');
-}
-
 function loadCalendar(value) {
   const year = formatChinaDate(value).slice(0, 4);
   const calendarPath = path.join(__dirname, '..', 'data', `china-workday-overrides-${year}.json`);
@@ -127,8 +123,7 @@ async function main() {
   const { FeedbackStore } = require('../server/store');
   const now = process.argv[2] ? new Date(process.argv[2]) : new Date();
   const config = loadConfig();
-  const flagPath = schedulerFlagPath(config.databasePath);
-  const enabled = isSchedulerEnabled(flagPath);
+  const enabled = isSchedulerEnabled(config.databasePath);
   if (!enabled) {
     console.log('Scheduled reports are disabled.');
     return;

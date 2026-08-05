@@ -3,6 +3,7 @@ const path = require('node:path');
 const express = require('express');
 
 const { loadConfig } = require('./config');
+const { isSchedulerEnabled } = require('./report-scheduler-state');
 const { createFeedbackRouter } = require('./routes/feedbacks');
 
 function createApp(options = {}) {
@@ -23,9 +24,13 @@ function createApp(options = {}) {
         database: Boolean(config.databasePath || config.databaseUrl),
         feishu_table: config.feishuTableConfigured,
         feishu_notification: config.feishuNotificationConfigured,
-        scheduled_reports: config.reportingConfigured,
+        scheduled_reports: isSchedulerEnabled(config.databasePath),
       },
     });
+  });
+
+  app.get('/', (_request, response) => {
+    response.redirect('/app/player.html');
   });
 
   if (store) {

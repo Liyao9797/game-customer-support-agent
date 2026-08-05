@@ -41,7 +41,6 @@ function loadConfig(env = process.env) {
     feishuTableConfigured,
     feishuNotificationConfigured,
     collaborationConfigured: feishuTableConfigured && feishuNotificationConfigured,
-    reportingConfigured: Boolean(value(env, 'CRON_SECRET')),
   };
 }
 
