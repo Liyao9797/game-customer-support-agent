@@ -8,6 +8,7 @@ const {
   getReportPeriod,
   isLastWorkdayOfMonth,
   isWorkday,
+  loadCalendar,
   runScheduledReport,
   selectReportType,
 } = require('../../scripts/run_scheduled_report');
@@ -35,6 +36,14 @@ test('scheduler uses the persistent flag file for missing, enabled, and disabled
   assert.equal(isSchedulerEnabled(databasePath), true);
   fs.unlinkSync(flagPath);
   assert.equal(isSchedulerEnabled(databasePath), false);
+});
+
+test('enabled scheduler can load the workday calendar without a runtime error', () => {
+  const loadedCalendar = loadCalendar(chinaDate('2026-05-21'));
+
+  assert.ok(Array.isArray(loadedCalendar.holidays));
+  assert.ok(Array.isArray(loadedCalendar.workdays));
+  assert.ok(loadedCalendar.holidays.includes('2026-05-01'));
 });
 
 test('workday rules honor holiday and adjusted-weekend overrides', () => {
