@@ -1,12 +1,12 @@
 {
   "version": "2026-05-27-day1-night",
-  "project": "示例棋牌项目",
+  "project": "示例牌类游戏",
   "categories": [
     {
       "category": "玩法规则",
       "default_intent": "knowledge_query",
       "default_priority": "P3",
-      "keywords": ["怎么玩", "规则", "牌型", "炸弹", "王炸", "三人牌局", "标准牌局", "暗牌", "黄金牌活动", "连炸", "组队牌类", "快节奏跑牌玩法", "不洗牌", "压", "倍率", "倍数"],
+      "keywords": ["怎么玩", "规则", "牌型", "炸弹", "王炸", "标准玩法", "普通斗地主", "暗牌", "变体玩法B", "连炸", "掼蛋", "快速玩法", "不洗牌", "压", "倍率", "倍数"],
       "next_action": "answer_from_kb"
     },
     {
@@ -36,7 +36,7 @@
       "category": "活动奖励",
       "default_intent": "submit_feedback",
       "default_priority": "P1",
-      "keywords": ["奖励没发", "没收到", "没给", "没到账", "称号", "礼包", "比赛奖励", "签到奖励", "未到账"],
+      "keywords": ["奖励没发", "没奖励", "没收到", "没给", "没到账", "称号", "礼包", "比赛奖励", "签到奖励", "未到账", "挖宝", "探宝"],
       "required_fields": ["uid", "activity_name", "completed_at", "expected_reward", "screenshot"],
       "next_action": "ask_clarification"
     },
@@ -76,7 +76,7 @@
       "category": "比赛规则",
       "default_intent": "knowledge_query",
       "default_priority": "P3",
-      "keywords": ["比赛", "新手赛事", "自建赛", "大米赛", "五常大米", "报名", "名次"],
+      "keywords": ["比赛", "新手赛", "自建赛", "大米赛", "五常大米", "报名", "名次"],
       "next_action": "answer_from_kb"
     }
   ],

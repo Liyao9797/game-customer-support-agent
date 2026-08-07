@@ -1,0 +1,5 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=Asia/Shanghai
+
+30 19 * * * root cd /opt/game-customer-support-agent/app && docker compose exec -T support-agent npm run feishu:scheduled-report >> /var/log/game-customer-support-agent-reports.log 2>&1
